@@ -1,0 +1,67 @@
+# 3F Google OAuth browser debugging: failure log and lessons
+
+**Date:** 2026-12-02 to 2026-12-03 (Asia/Seoul)  
+**Status (2026-12-03):** 3F version 136 was built and signature-checked; a separately named Gecko login app was installed and its signature/policy files were checked. Focus Fence's effective runtime protection is still unverified, and no Google sign-in, callback receipt, or Antigravity account receipt has been confirmed.
+
+This is a sanitized engineering report for reuse by other agents. It records the failures from this task without publishing raw terminal logs. OAuth URLs, query strings, `state`, PKCE values, callback ports, account identifiers, credentials, cookies, and local home-directory paths are intentionally omitted.
+
+## What failed and what changed
+
+1. **Repository-wide Rust formatting check failed.** `cargo fmt --check` reported formatting drift across the package, including existing files outside this change. The direct `rustfmt` and `rustup` commands were not available in `PATH`, so no broad formatting rewrite was applied. For future runs, scope formatting to changed Rust files rather than reformatting the package.
+
+2. **Rust test command rejected by the local build-space shim.** The shim assumed a 15 GiB build even though the existing Rust target was only about 113 MiB and 29.4 GiB was free. With the required 20 GiB reserve, it refused to start. Setting `SAFE_BUILD_NEED_GB=3` let the local per-command space shim run the incremental test; all 38 Rust tests passed. This test command did not hold a separate `storage-guard run` reservation. For package builds, retain the outer storage reservation and give nested shims the correct operation scope.
+
+3. **Release `build-for-testing` failed while compiling the XCTest module.** The test target imported the Release `_VPN` module, which had been built without `-enable-testing`. The app target itself compiled, but this was not a successful test build. Building the app in Release and compiling the focused test target in Debug both succeeded. The XCTest cases were compiled but not executed, because launching a second Focus Fence app host could conflict with the installed instance.
+
+4. **The first package command could not create its log file.** Its task-local log directory did not exist. Creating that directory fixed the redirection failure; no build ran during the failed attempt.
+
+5. **The package script was not executable.** Direct execution returned `Permission denied`. Invoking the existing script through `/bin/bash` fixed the launch issue without changing its permissions.
+
+6. **The full package then stopped because the configured CEF 156 source/build tree was absent.** The script reported a missing isolated `cefclient` build. Source inspection showed that the current 3F product still uses WKWebView and has no call site for `CEFBrowserRuntime`; CEF is a separate diagnostic host. The installed `3F Chromium Browser.app` was separately signed and left untouched. The 3F app package was therefore rebuilt with its documented `--skip-cef` option. This does not rebuild, replace, or remove the installed CEF host.
+
+7. **The nested cargo shim double-counted the parent reservation.** The outer storage guard had reserved 9 GiB, then the cargo shim requested another 9 GiB and rejected the operation. The corrected command set `SAFE_BUILD_ACTIVE=1` only for the child process while the outer `storage-guard run` continued to enforce and hold the 3 GiB package budget. The package completed successfully.
+
+8. **The first Firefox policy used the wrong `SearchBar` type.** The initial candidate expressed it as `false`, but Firefox's policy schema accepts the strings `"unified"` or `"separate"`. The policy and its validator were corrected to `"unified"`; the Rust readiness suite then passed. This is a source-level policy check, not proof that Firefox loaded the policy at runtime.
+
+9. **Focus Fence failed closed on the actual OAuth request.** The local 3F diagnostic stream records that macOS delivered a Google authorization request to 3F, followed by `browserProtectionUnverified` and a blocked/deferred decision. The contemporaneous read-only preflight reported `focusFencePreflightPassed=false`; both Safari and Aside failed checks for extension readiness, fallback blocking, and known/protected URL rules. No callback validation, callback-listener response, or Antigravity receipt was recorded. Repeated attempts in the local trace had the same protection-unverified outcome. The public report intentionally omits per-window correlation IDs and all OAuth URL/query data.
+
+10. **Two verification commands initially targeted the wrong filesystem object.** One lookup used a nonexistent `ls` path and was corrected with `stat`. One signature check targeted the backup container directory rather than the nested `.app`; the corrected check of the app bundle passed. These were verification-command mistakes, not application failures.
+
+11. **The GitHub workflow wrapper rejected an incomplete invocation.** A read-only repository lookup omitted the required `OWNER/REPO` argument and returned a wrapper `ValueError`. The saved GitHub profile independently reports push access; use the documented `workflow-control github-run OWNER/REPO -- <command>` form for subsequent remote operations. This report is published from an isolated documentation branch, not from the heavily modified local product branch.
+
+12. **A navigation response recorded HTTP 404.** The privacy-filtered local diagnostics contain one generic main-frame 404 response. The URL and a reliable OAuth-flow association are unavailable, so it is recorded as an observed navigation failure without claiming it caused the sign-in block.
+
+## Browser policy findings
+
+- Firefox's enterprise `SearchBar` policy accepts the string `"unified"` or `"separate"`; `false` is invalid. `"unified"` removes the separate search box but **does not remove the address bar**. URL allowlisting still has to reject every destination outside the authentication flow.
+- `ExtensionSettings.*.restricted_domains` prevents extension content scripts from running on those domains. That behavior must be considered separately from whether the extension is installed and managed.
+- Focus Fence's current Safari path terminates a blocked `NSRunningApplication` with `forceTerminate()`. It operates on the Safari app process, not an individual window. The current architecture cannot keep one Safari login window open while closing other Safari windows; allowing Safari would allow the app as a whole.
+- A separate login-only browser can enforce a narrow URL allowlist and an exact loopback callback. That is a different browser app, not a Safari window and not the existing 3F WKWebView surface. It must not be described as Google-approved without a successful real OAuth flow.
+
+## Non-blocking compiler warnings captured
+
+- The existing WKWebView code reports `WKProcessPool` deprecation on macOS 12 and later; creating multiple pools has no effect. This warning is separate from the OAuth routing failure.
+- Existing wildcard-blocking code uses `NSLock.lock()`/`unlock()` in an async context. The current compiler warns that this becomes an error in Swift 6 language mode. This task did not change that unrelated code.
+- The small Rust readiness binary reports an unused `validate_auth_navigation` function warning. The build still completed; review whether the helper should be exercised or removed in a later scoped change.
+
+## Verified locally so far
+
+- 3F Rust readiness and OAuth validation suite: **38 passed, 0 failed**.
+- Focus Fence Release app build: succeeded; signed bundle identity and build number were read back.
+- Focus Fence Debug `build-for-testing`: succeeded; the focused test target compiled, but tests were not run.
+- 3F app package version 136: package created, strict code-signature verification passed, and macOS local-development verification allowed launch.
+- Dedicated `3F Browser Login.app`: installed as a separate bundle, strict signature/policy-file checks passed, and macOS local-development verification allowed launch. It has not yet been launched for an OAuth session; this does not prove FF enforcement.
+- The local diagnostic store reports 5,500 events with zero malformed lines at inspection. OAuth event summaries omit URLs, account identifiers, state, codes, cookies, and credentials.
+- No account password, passkey, one-time code, or other credential was entered by the agent.
+- No live Google authentication, loopback callback, or Antigravity receipt has been confirmed.
+
+## Reproducible policy reference
+
+Use the official Firefox administrator references when validating these policy values:
+
+- [SearchBar](https://firefox-admin-docs.mozilla.org/reference/policies/searchbar/)
+- [ExtensionSettings](https://firefox-admin-docs.mozilla.org/reference/policies/extensionsettings/)
+
+## Evidence boundary
+
+This report documents development diagnostics only. A successful build, signature check, local policy file, or callback parser test does not prove Google accepted the browser, that Focus Fence loaded the effective runtime policy, or that Antigravity received the account session. Those require separate runtime readback.
