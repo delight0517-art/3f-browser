@@ -39,6 +39,10 @@ This is a sanitized engineering report for reuse by other agents. It records the
 
 16. **The first visible Antigravity sign-in attempt remains inconclusive.** SpaceO could not create a virtual display, so the authorized physical-screen fallback was used; isolation is not claimed. After one click attempt, no `3F Browser Login` process or new sanitized OAuth event appeared. A macOS code-signing keychain password prompt was visible at the same time. There is no correlation evidence proving that the click caused it, so treat the cause as unknown. No keychain password, Google password, passkey, or one-time code was entered. Stop at such a native credential prompt and do not retry the click until its owner is clear.
 
+17. **The connected diagnostic MCP and the installed Rust helper disagreed about browser readiness.** The installed 3F v136 helper's `--protected-browser` check returned `protected_browser_ready`. Calling that same bundled helper's read-only MCP readiness tool returned `focusFencePreflightPassed=true`, `focusFence3FReady=true`, and `selectedBrowser=3f_auth_only`. The separate Codex-connected diagnostic MCP instead reported only Safari and Aside as ineligible. Treat that external MCP result as a stale or differently scoped diagnostic until its executable/configuration is reconciled; it does not override the 3F-bundled helper result.
+
+18. **No fresh OAuth flow was created during this verification.** The privacy-filtered OAuth trace still contains only the earlier request and block; there is no current login-app launch, callback validation, or Antigravity receipt. A visible native macOS keychain-password dialog prevented further UI interaction. The dialog was left untouched and no password was entered. Do not infer a new OAuth result from the helper's readiness check.
+
 ## Browser policy findings
 
 - Firefox's enterprise `SearchBar` policy accepts the string `"unified"` or `"separate"`; `false` is invalid. `"unified"` removes the separate search box but **does not remove the address bar**. URL allowlisting still has to reject every destination outside the authentication flow.
@@ -61,6 +65,7 @@ This is a sanitized engineering report for reuse by other agents. It records the
 - Dedicated `3F Browser Login.app`: installed as a separate bundle, strict signature/policy-file checks passed, and macOS local-development verification allowed launch. It has not yet been launched for an OAuth session; this does not prove FF enforcement.
 - Installed 3F build 136 `--protected-browser` readback: `valid=true`, `browser=3f_auth_only`, reason `protected_browser_ready`. This verifies the local candidate policy/signature and current 3F/Focus Fence readiness fields; it is not proof that Firefox actually launched or that OAuth completed.
 - Installed 3F build 136: strict signature verification and macOS local-development launch verification passed; the prior installed build 135 remains at one rollback path.
+- Installed v136 Rust helper readback: `--protected-browser` returned `valid=true`, `browser=3f_auth_only`, `reason=protected_browser_ready`. Its bundled read-only MCP also reported the 3F policy ready. The separate Codex-connected MCP disagreed by checking only Safari and Aside.
 - The local diagnostic store reports 5,500 events with zero malformed lines at inspection. OAuth event summaries omit URLs, account identifiers, state, codes, cookies, and credentials.
 - No account password, passkey, one-time code, or other credential was entered by the agent.
 - No live Google authentication, loopback callback, or Antigravity receipt has been confirmed.
