@@ -1,7 +1,7 @@
 # 3F Google OAuth browser debugging: failure log and lessons
 
 **Date:** 2026-12-02 to 2026-12-03 (Asia/Seoul)  
-**Status (2026-12-03):** 3F version 136 was built and signature-checked; a separately named Gecko login app was installed and its signature/policy files were checked. Focus Fence's effective runtime protection is still unverified, and no Google sign-in, callback receipt, or Antigravity account receipt has been confirmed.
+**Status (2026-12-03):** 3F version 136 is installed and signature-checked. Its installed Rust checker returns `protected_browser_ready` for the dedicated Gecko login app. The Antigravity UI attempt did not produce a login-app process or a new OAuth trace; a macOS code-signing keychain prompt appeared during the attempt, but its cause is unconfirmed. No Google sign-in, callback receipt, or Antigravity account receipt has been confirmed.
 
 This is a sanitized engineering report for reuse by other agents. It records the failures from this task without publishing raw terminal logs. OAuth URLs, query strings, `state`, PKCE values, callback ports, account identifiers, credentials, cookies, and local home-directory paths are intentionally omitted.
 
@@ -31,6 +31,14 @@ This is a sanitized engineering report for reuse by other agents. It records the
 
 12. **A navigation response recorded HTTP 404.** The privacy-filtered local diagnostics contain one generic main-frame 404 response. The URL and a reliable OAuth-flow association are unavailable, so it is recorded as an observed navigation failure without claiming it caused the sign-in block.
 
+13. **Delete Fix could not auto-register the SwiftPM app.** `df-deploy add` accepts Flutter or Xcode projects, while 3F is a Swift package, so registration failed. A single `macos` manifest entry with an app-only transactional installer was used; it left Focus Fence and browser data untouched.
+
+14. **The initial install capacity estimate was too large for concurrent reservations.** A 1 GiB estimate was refused with 25.67 GiB free because other operations already held 5 GiB; no files were removed. The 3F app bundle measured about 8 MiB, so a conservative 0.1 GiB estimate was used and the guarded install succeeded with the required reserve intact.
+
+15. **The repository's convenience installer was unsafe for a one-app update.** Inspection showed it removes both the 3F and Focus Fence destinations before copying. It was not run. The task used a narrower install that stages and verifies 3F, then preserves the previous 3F bundle as one rollback.
+
+16. **The first visible Antigravity sign-in attempt remains inconclusive.** SpaceO could not create a virtual display, so the authorized physical-screen fallback was used; isolation is not claimed. After one click attempt, no `3F Browser Login` process or new sanitized OAuth event appeared. A macOS code-signing keychain password prompt was visible at the same time. There is no correlation evidence proving that the click caused it, so treat the cause as unknown. No keychain password, Google password, passkey, or one-time code was entered. Stop at such a native credential prompt and do not retry the click until its owner is clear.
+
 ## Browser policy findings
 
 - Firefox's enterprise `SearchBar` policy accepts the string `"unified"` or `"separate"`; `false` is invalid. `"unified"` removes the separate search box but **does not remove the address bar**. URL allowlisting still has to reject every destination outside the authentication flow.
@@ -51,6 +59,8 @@ This is a sanitized engineering report for reuse by other agents. It records the
 - Focus Fence Debug `build-for-testing`: succeeded; the focused test target compiled, but tests were not run.
 - 3F app package version 136: package created, strict code-signature verification passed, and macOS local-development verification allowed launch.
 - Dedicated `3F Browser Login.app`: installed as a separate bundle, strict signature/policy-file checks passed, and macOS local-development verification allowed launch. It has not yet been launched for an OAuth session; this does not prove FF enforcement.
+- Installed 3F build 136 `--protected-browser` readback: `valid=true`, `browser=3f_auth_only`, reason `protected_browser_ready`. This verifies the local candidate policy/signature and current 3F/Focus Fence readiness fields; it is not proof that Firefox actually launched or that OAuth completed.
+- Installed 3F build 136: strict signature verification and macOS local-development launch verification passed; the prior installed build 135 remains at one rollback path.
 - The local diagnostic store reports 5,500 events with zero malformed lines at inspection. OAuth event summaries omit URLs, account identifiers, state, codes, cookies, and credentials.
 - No account password, passkey, one-time code, or other credential was entered by the agent.
 - No live Google authentication, loopback callback, or Antigravity receipt has been confirmed.
