@@ -43,6 +43,8 @@ This is a sanitized engineering report for reuse by other agents. It records the
 
 18. **No fresh OAuth flow was created during this verification.** The privacy-filtered OAuth trace still contains only the earlier request and block; there is no current login-app launch, callback validation, or Antigravity receipt. A visible native macOS keychain-password dialog prevented further UI interaction. The dialog was left untouched and no password was entered. Do not infer a new OAuth result from the helper's readiness check.
 
+19. **Replacing the MCP executable did not update already-running MCP sessions.** The Codex-configured executable on disk was an older helper that only evaluated Safari and Aside, while the bundled 3F Rust helper reported the login-only Gecko route ready. The installed executable was replaced with the signed Rust helper, and a fresh direct invocation returned `selectedBrowser=3f_auth_only`. Five MCP processes were already running and were deliberately left alone; they may continue reporting the old result until their normal restart. Verify both the executable that a future process will launch and the live process/session already serving tools. A corrected file on disk alone is not proof that a connected client reloaded it.
+
 ## Browser policy findings
 
 - Firefox's enterprise `SearchBar` policy accepts the string `"unified"` or `"separate"`; `false` is invalid. `"unified"` removes the separate search box but **does not remove the address bar**. URL allowlisting still has to reject every destination outside the authentication flow.
@@ -66,6 +68,7 @@ This is a sanitized engineering report for reuse by other agents. It records the
 - Installed 3F build 136 `--protected-browser` readback: `valid=true`, `browser=3f_auth_only`, reason `protected_browser_ready`. This verifies the local candidate policy/signature and current 3F/Focus Fence readiness fields; it is not proof that Firefox actually launched or that OAuth completed.
 - Installed 3F build 136: strict signature verification and macOS local-development launch verification passed; the prior installed build 135 remains at one rollback path.
 - Installed v136 Rust helper readback: `--protected-browser` returned `valid=true`, `browser=3f_auth_only`, `reason=protected_browser_ready`. Its bundled read-only MCP also reported the 3F policy ready. The separate Codex-connected MCP disagreed by checking only Safari and Aside.
+- After the mismatch was identified, the configured executable was replaced with the signed v136 Rust helper. A fresh invocation of that path now reports `selectedBrowser=3f_auth_only`; five pre-existing MCP processes were not restarted, so their live-session result remains stale until a normal reload. This fixes future launches only.
 - The local diagnostic store reports 5,500 events with zero malformed lines at inspection. OAuth event summaries omit URLs, account identifiers, state, codes, cookies, and credentials.
 - No account password, passkey, one-time code, or other credential was entered by the agent.
 - No live Google authentication, loopback callback, or Antigravity receipt has been confirmed.
